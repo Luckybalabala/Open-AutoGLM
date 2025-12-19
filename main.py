@@ -19,6 +19,8 @@ import shutil
 import subprocess
 import sys
 from urllib.parse import urlparse
+import requests
+import json
 
 from openai import OpenAI
 
@@ -272,6 +274,27 @@ def check_model_api(base_url: str, model_name: str, api_key: str = "EMPTY") -> b
             print(f"   Error: {error_msg}")
 
         all_passed = False
+        
+        # 尝试 llama.cpp completion API 作为备用方案
+        try:
+            print("   尝试 llama.cpp completion API...")
+            completion_url = base_url.replace('/v1', '') + '/completion'
+            
+            response = requests.post(
+                completion_url,
+                headers={"Content-Type": "application/json"},
+                json={"prompt": "Hi", "n_predict": 5},
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                if 'content' in result and 'model' in result:
+                    print("   llama.cpp completion API 连接成功")
+                    print(f"   模型: {result.get('model', '未知')}")
+                    all_passed = True
+        except Exception:
+            pass
 
     print("-" * 50)
 

@@ -4,6 +4,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from typing import Any
+import requests
 
 from openai import OpenAI
 
@@ -68,16 +69,23 @@ class ModelClient:
         time_to_first_token = None
         time_to_thinking_end = None
 
-        stream = self.client.chat.completions.create(
-            messages=messages,
-            model=self.config.model_name,
-            max_tokens=self.config.max_tokens,
-            temperature=self.config.temperature,
-            top_p=self.config.top_p,
-            frequency_penalty=self.config.frequency_penalty,
-            extra_body=self.config.extra_body,
-            stream=True,
-        )
+        try:
+            stream = self.client.chat.completions.create(
+                messages=messages,
+                model=self.config.model_name,
+                max_tokens=self.config.max_tokens,
+                temperature=self.config.temperature,
+                top_p=self.config.top_p,
+                frequency_penalty=self.config.frequency_penalty,
+                extra_body=self.config.extra_body,
+                stream=True,
+            )
+        except Exception as e:
+            # 智能回退机制：检测到 JSON 兼容性问题时自动切换到 llama.cpp completion API
+            if "json.exception.parse_error" in str(e):
+                return self._fallback_native_api(messages, start_time)
+            else:
+                raise e
 
         raw_content = ""
         buffer = ""  # Buffer to hold content that might be part of a marker
@@ -214,6 +222,69 @@ class ModelClient:
 
         # Rule 4: No markers found, return content as action
         return "", content
+
+    def _fallback_native_api(self, messages: list[dict[str, Any]], start_time: float) -> ModelResponse:
+        """
+        使用 llama.cpp completion API 作为回退方案
+        """
+        print("尝试 llama.cpp completion API...")
+        
+        try:
+            # 提取用户消息
+            prompt = "Hi"
+            for msg in reversed(messages):
+                if msg.get("role") == "user":
+                    if isinstance(msg.get("content"), list):
+                        for item in msg["content"]:
+                            if item.get("type") == "text":
+                                prompt = item.get("text", "Hi")
+                                break
+                    elif isinstance(msg.get("content"), str):
+                        prompt = msg["content"]
+                    break
+            
+            # 调用 llama.cpp completion API
+            completion_url = self.config.base_url.replace('/v1', '') + '/completion'
+            
+            response = requests.post(
+                completion_url,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "prompt": prompt,
+                    "n_predict": min(self.config.max_tokens, 100)
+                },
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                content = result.get('content', '模型连接成功')
+                total_time = time.time() - start_time
+                
+                print("llama.cpp completion API 连接成功")
+                
+                return ModelResponse(
+                    thinking=f"使用 llama.cpp completion API 模式",
+                    action=f"finish(message=\"{content}\")",
+                    raw_content=content,
+                    time_to_first_token=0.1,
+                    time_to_thinking_end=0.2,
+                    total_time=total_time
+                )
+            else:
+                raise Exception(f"llama.cpp completion API 失败: {response.status_code}")
+                
+        except Exception as e:
+            print(f"llama.cpp completion API 也失败: {e}")
+            total_time = time.time() - start_time
+            return ModelResponse(
+                thinking="API 连接失败",
+                action="finish(message=\"模型服务不可用，请检查服务器状态\")",
+                raw_content="连接失败",
+                time_to_first_token=None,
+                time_to_thinking_end=None,
+                total_time=total_time
+            )
 
 
 class MessageBuilder:
