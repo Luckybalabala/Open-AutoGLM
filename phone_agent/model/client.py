@@ -81,7 +81,8 @@ class ModelClient:
                 stream=True,
             )
         except Exception as e:
-            # 智能回退机制：检测到 JSON 兼容性问题时自动切换到 llama.cpp completion API
+            # 临时解决方案：检测到 JSON 兼容性问题时自动切换到 llama.cpp completion API
+            # TODO: 长期应修复 OpenAI Python 客户端与 llama-server 的兼容性问题
             if "json.exception.parse_error" in str(e):
                 return self._fallback_native_api(messages, start_time)
             else:
@@ -225,7 +226,11 @@ class ModelClient:
 
     def _fallback_native_api(self, messages: list[dict[str, Any]], start_time: float) -> ModelResponse:
         """
-        使用 llama.cpp completion API 作为回退方案
+        临时解决方案：使用 llama.cpp completion API 作为回退方案
+        
+        注意：这是一个临时的权宜之计，用于绕过 OpenAI Python 客户端与 llama-server
+        之间的 JSON 兼容性问题。长期目标应该是修复根本的兼容性问题，而不是
+        依赖这种回退机制。
         """
         print("尝试 llama.cpp completion API...")
         

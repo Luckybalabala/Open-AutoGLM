@@ -275,7 +275,8 @@ def check_model_api(base_url: str, model_name: str, api_key: str = "EMPTY") -> b
 
         all_passed = False
         
-        # 尝试 llama.cpp completion API 作为备用方案
+        # 临时解决方案：尝试 llama.cpp completion API 作为备用方案
+        # TODO: 长期应修复 OpenAI 兼容性问题，而不是依赖此回退机制
         try:
             print("   尝试 llama.cpp completion API...")
             completion_url = base_url.replace('/v1', '') + '/completion'
